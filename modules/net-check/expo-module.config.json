@@ -1,0 +1,5 @@
+{
+  "platforms": ["apple", "android"],
+  "apple": { "modules": ["NetCheckModule"] },
+  "android": { "modules": ["app.networkcheck.monitor.NetCheckModule"] }
+}
