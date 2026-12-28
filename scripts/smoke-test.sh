@@ -14,7 +14,7 @@ crashes() { adb logcat -d -s AndroidRuntime:E ReactNativeJS:E | grep -vE '^-----
 screen() { adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1; adb shell cat /sdcard/ui.xml; }
 tap_text() {
   local b
-  b=$(screen | grep -oP "(text|content-desc)=\"[^\"]*$1[^\"]*\"[^>]*bounds=\"\K[^\"]+" | head -1)
+  b=$(screen | grep -oP "(text|content-desc)=\"[^\"]*$1[^\"]*\"[^>]*bounds=\"\K[^\"]+" | tail -1) # the tab bar comes last
   [ -n "$b" ] || return 1
   adb shell input tap $(echo "$b" | tr '[],' '   ' | awk '{print int(($1+$3)/2), int(($2+$4)/2)}')
 }
@@ -37,7 +37,7 @@ for tab in السجل الفحص الإعدادات المراقبة; do
 done
 say "Tabs" "All four screens open"
 
-tap_text "ابدأ المراقبة" || fail "Start button" "not found"
+tap_text "ابدأ المراقبة" || fail "Start button" "$(screen | grep -oP '(text|content-desc)="\K[^"]+' | head -40)"
 sleep 12
 adb shell dumpsys activity services $APP | grep -q "isForeground=true" || fail "Service" "$(adb shell dumpsys activity services $APP) $(crashes)"
 adb shell input keyevent KEYCODE_HOME
