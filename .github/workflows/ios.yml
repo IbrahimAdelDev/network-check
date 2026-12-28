@@ -7,6 +7,9 @@ on:
     branches: [main, master]
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   ipa:
     runs-on: macos-26
@@ -41,3 +44,8 @@ jobs:
           name: network-check-ipa-unsigned
           path: ios/network-check-unsigned.ipa
           if-no-files-found: error
+      - name: Add to Releases
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: ./scripts/release.sh ios/network-check-unsigned.ipa
