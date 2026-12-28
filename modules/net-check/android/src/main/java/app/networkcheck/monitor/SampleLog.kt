@@ -6,7 +6,7 @@ import java.io.RandomAccessFile
 
 /**
  * Plain text log that the service writes and the app collects when it opens.
- * One line per measurement: time,ping,link,cause
+ * One line per measurement: time,ping,link,cause,network. The network comes last because its name may hold commas.
  */
 object SampleLog {
   private const val MAX_BYTES = 8L * 1024 * 1024
@@ -14,11 +14,11 @@ object SampleLog {
   private fun file(context: Context) = File(context.filesDir, "netcheck-samples.log")
 
   @Synchronized
-  fun append(context: Context, time: Long, ping: Double, link: Int, cause: Int) {
+  fun append(context: Context, time: Long, ping: Double, link: Int, cause: Int, net: String) {
     try {
       val log = file(context)
       if (log.length() > MAX_BYTES) keepNewestHalf(log)
-      log.appendText("$time,$ping,$link,$cause\n")
+      log.appendText("$time,$ping,$link,$cause,$net\n")
     } catch (e: Exception) {
       // A full disk must not stop the monitoring itself.
     }

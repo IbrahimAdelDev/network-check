@@ -12,6 +12,8 @@ export type State = {
   data: Data;
   settings: Settings;
   net: NetInfo;
+  /** What the phone is downloading and uploading now, in bytes per second. */
+  speed: { down: number; up: number } | null;
   now: number;
 };
 
@@ -26,8 +28,9 @@ let state: State = {
   ready: false,
   running: false,
   data: emptyData(),
-  settings: { theme: 'auto', interval: 5000, host: '1.1.1.1', alerts: true },
-  net: { link: Link.wifi, gateway: '' },
+  settings: { theme: 'auto', interval: 5000, host: '1.1.1.1', alerts: true, pingLimit: 150, autoStart: true },
+  net: { link: Link.wifi, gateway: '', net: '' },
+  speed: null,
   now: Date.now(),
 };
 const listeners = new Set<() => void>();
@@ -86,7 +89,7 @@ async function loop(id: number) {
     }
     if (id !== loopId) return;
     failures = cause ? failures + 1 : 0;
-    add([{ t, ms, link: net.link, cause }]);
+    add([{ t, ms, link: net.link, cause, net: net.net }]);
     const pause = failures > 0 && failures <= 10 ? 1000 : isDemo ? 1500 : interval;
     await new Promise((r) => setTimeout(r, pause));
   }
@@ -123,8 +126,8 @@ export function stop() {
 }
 
 function configure() {
-  const { host, interval, alerts } = state.settings;
-  native.configure?.(host, interval, alerts);
+  const { host, interval, alerts, pingLimit, autoStart } = state.settings;
+  native.configure?.(host, interval, alerts, pingLimit, autoStart);
 }
 
 export function update(patch: Partial<Settings>) {
@@ -139,12 +142,41 @@ export function clearHistory() {
   save(true);
 }
 
+/* ---------- Android extras ---------- */
+
+export const canReadWifi = () => native.canReadWifi?.() ?? true;
+
+/** Android shows the Wi-Fi name only to apps that may see the location. */
+export async function allowWifiName(): Promise<boolean> {
+  const P = PermissionsAndroid.PERMISSIONS;
+  await PermissionsAndroid.requestMultiple([P.ACCESS_FINE_LOCATION, P.ACCESS_COARSE_LOCATION]).catch(() => {});
+  const ok = canReadWifi();
+  if (ok && state.running) native.startMonitor!();
+  return ok;
+}
+
+export const pinWidget = () => native.pinWidget?.() ?? false;
+
 /* ---------- once a second while the app is open ---------- */
 
 let startedAt = 0;
+let counted: { at: number; down: number; up: number } | null = null;
+function readSpeed(): State['speed'] {
+  const at = Date.now();
+  const [down, up] = native.traffic();
+  const before = counted;
+  counted = { at, down, up };
+  const s = before ? (at - before.at) / 1000 : 0;
+  // After a pause the average would describe the pause, not this moment.
+  if (!before || s < 0.3 || s > 5) return state.speed;
+  // Middle ground between a number that jumps and one that lags.
+  const mix = (now: number, old: number | undefined) => (old === undefined ? now : old * 0.4 + now * 0.6);
+  return { down: mix(Math.max(0, down - before.down) / s, state.speed?.down), up: mix(Math.max(0, up - before.up) / s, state.speed?.up) };
+}
+
 function tick() {
   if (AppState.currentState === 'background') return;
-  const patch: Partial<State> = { now: Date.now(), net: native.netInfo() };
+  const patch: Partial<State> = { now: Date.now(), net: native.netInfo(), speed: readSpeed() };
   if (service) {
     add(parseLog(native.drain!()));
     // The service can also be stopped from its notification. Give a new one time to come up.
@@ -175,7 +207,11 @@ export async function boot() {
   tick();
   setInterval(tick, 1000);
   AppState.addEventListener('change', (s) => {
-    if (s === 'active') tick();
+    if (s === 'active') {
+      // Started by itself after a reboot, the service cannot read the Wi-Fi name until now.
+      if (service && native.isMonitoring!() && native.canReadWifi!()) native.startMonitor!();
+      tick();
+    }
     else if (dirty) save(true);
   });
   if (!service && (isDemo || Platform.OS === 'ios')) start();

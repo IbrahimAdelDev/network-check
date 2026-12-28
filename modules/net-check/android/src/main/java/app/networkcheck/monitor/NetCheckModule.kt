@@ -32,11 +32,15 @@ class NetCheckModule : Module() {
 
     Function("netInfo") {
       val info = Prober.netInfo(context)
-      mapOf("link" to info.link, "gateway" to (info.gateway?.hostAddress ?: ""))
+      mapOf(
+        "link" to info.link,
+        "gateway" to (info.gateway?.hostAddress ?: ""),
+        "net" to info.id
+      )
     }
 
-    Function("configure") { host: String, intervalMs: Int, alerts: Boolean ->
-      MonitorService.configure(context, host, intervalMs, alerts)
+    Function("configure") { host: String, intervalMs: Int, alerts: Boolean, pingLimit: Int, autoStart: Boolean ->
+      MonitorService.configure(context, host, intervalMs, alerts, pingLimit, autoStart)
     }
 
     Function("startMonitor") { MonitorService.start(context) }
@@ -44,6 +48,13 @@ class NetCheckModule : Module() {
     Function("stopMonitor") { MonitorService.stop(context) }
 
     Function("isMonitoring") { MonitorService.isRunning }
+
+    // Bytes received and sent by the whole phone since it was switched on.
+    Function("traffic") { Traffic.totals() }
+
+    Function("canReadWifi") { NetId.canReadWifi(context) }
+
+    Function("pinWidget") { StatusWidget.pin(context) }
 
     Function("drain") { SampleLog.drain(context) }
 

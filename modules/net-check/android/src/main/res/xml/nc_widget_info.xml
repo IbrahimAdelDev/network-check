@@ -1,0 +1,13 @@
+<appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
+  android:description="@string/nc_widget_about"
+  android:initialLayout="@layout/nc_widget"
+  android:minWidth="180dp"
+  android:minHeight="80dp"
+  android:minResizeWidth="150dp"
+  android:minResizeHeight="70dp"
+  android:previewLayout="@layout/nc_widget"
+  android:resizeMode="horizontal|vertical"
+  android:targetCellWidth="3"
+  android:targetCellHeight="2"
+  android:updatePeriodMillis="1800000"
+  android:widgetCategory="home_screen" />

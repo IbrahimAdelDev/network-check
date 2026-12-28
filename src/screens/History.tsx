@@ -1,24 +1,37 @@
 import { useMemo, useState } from 'react';
-import { Platform, Share, View } from 'react-native';
-import { buckets, DAY, outageLength, summary } from '../core/engine';
-import { causeName, clock, dayName, duration, ms, pct, report, shortDate, times } from '../core/format';
+import { Alert, Platform, Pressable, ScrollView, Share, View } from 'react-native';
+import { buckets, DAY, NEED_DAYS, networks, outageLength, pattern, summary } from '../core/engine';
+import { causeName, clock, dayName, duration, ms, netName, pct, report, shortDate, times, unit, worstText } from '../core/format';
+import { sharePdf } from '../core/pdf';
 import { useStore } from '../core/store';
 import { Cause, type Outage } from '../core/types';
 import { useTheme } from '../theme';
-import { Button, Glass, Icon, Row, Section, Segmented, Stat, T, Title } from '../ui/base';
-import { PingBars } from '../ui/charts';
+import { Button, Glass, Icon, Row, Section, Segmented, Stat, T, tap, Title, type IconName } from '../ui/base';
+import { DayHours, PingBars } from '../ui/charts';
 
 type Range = 1 | 7 | 30;
 const RANGE: Record<Range, string> = { 1: 'آخر 24 ساعة', 7: 'آخر 7 أيام', 30: 'آخر 30 يوم' };
 const SHOW = 40;
+/** Patterns need several days, so they always look at the last two weeks. */
+const PATTERN_DAYS = 14;
+const NET_ICON: Record<string, IconName> = { w: 'wifi', g: 'wifi', c: 'cellular', e: 'git-network', v: 'shield-checkmark' };
 
 export function History() {
   const c = useTheme();
   const { data, now } = useStore();
   const [range, setRange] = useState<Range>(7);
+  const [picked, setPicked] = useState<string | undefined>();
+  const [making, setMaking] = useState(false);
   const minute = Math.floor(now / 60_000);
-  const s = useMemo(() => summary(data, now - range * DAY, now), [data.hours, data.outages, range, minute]);
-  const bars = useMemo(() => (range === 1 ? buckets(data, 'hour', 24, now) : buckets(data, 'day', range, now)), [data.hours, data.outages, range, minute]);
+  const deps = [data.hours, data.outages, range, minute] as const;
+
+  const nets = useMemo(() => networks(data, now - range * DAY, now), deps);
+  const net = nets.some((n) => n.net === picked) ? picked : undefined;
+  const s = useMemo(() => summary(data, now - range * DAY, now, net), [...deps, net]);
+  const bars = useMemo(() => (range === 1 ? buckets(data, 'hour', 24, now, net) : buckets(data, 'day', range, now, net)), [...deps, net]);
+  // Mixing networks would show the time you leave home, not the time the line gets weak.
+  const main = net ?? nets[0]?.net;
+  const day = useMemo(() => pattern(data, now - PATTERN_DAYS * DAY, main), [...deps, main]);
 
   const days = useMemo(() => {
     const map = new Map<string, Outage[]>();
@@ -35,20 +48,49 @@ export function History() {
     return i % 7 === 1 ? shortDate(b.t) : null;
   };
 
-  const share = () => {
-    const text = report(s, RANGE[range], now);
-    if (Platform.OS === 'web') return;
-    Share.share({ message: text }).catch(() => {});
+  const pdf = async () => {
+    setMaking(true);
+    try {
+      await sharePdf({ s, bars, unit: range === 1 ? 'hour' : 'day', worst: day, worstNet: main, period: RANGE[range], net, now });
+    } catch {
+      Alert.alert('التقرير ماطلعش', 'اقفل التطبيق وافتحه وجرب تاني، أو ابعته كرسالة.');
+    }
+    setMaking(false);
   };
+  const text = () => {
+    if (Platform.OS !== 'web') Share.share({ message: report(s, RANGE[range], now, net) }).catch(() => {});
+  };
+
+  const worst = worstText(day);
 
   return (
     <>
       <Title>سجل الانقطاع</Title>
       <Segmented value={range} onChange={setRange} options={[{ v: 1, label: '24 ساعة' }, { v: 7, label: '7 أيام' }, { v: 30, label: '30 يوم' }]} />
 
+      {nets.length > 1 && (
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginHorizontal: -16 }} contentContainerStyle={{ gap: 8, paddingHorizontal: 16 }}>
+          {[undefined, ...nets.map((n) => n.net)].map((id) => {
+            const on = id === net;
+            return (
+              <Pressable
+                key={id ?? 'all'}
+                accessibilityRole="button"
+                accessibilityState={{ selected: on }}
+                onPress={() => { tap(); setPicked(id); }}
+                style={{ minHeight: 44, paddingHorizontal: 16, borderRadius: 99, flexDirection: 'row', alignItems: 'center', gap: 7, backgroundColor: on ? c.accent : c.track }}
+              >
+                <Icon name={id ? NET_ICON[id[0]] ?? 'globe' : 'layers'} size={17} color={on ? c.onAccent : c.ink} />
+                <T size={15} w="medium" color={on ? c.onAccent : c.ink} numberOfLines={1} style={{ maxWidth: 160 }}>{id ? netName(id) : 'كل الشبكات'}</T>
+              </Pressable>
+            );
+          })}
+        </ScrollView>
+      )}
+
       <Glass radius={34} style={{ padding: 22, gap: 18 }}>
         <View>
-          <T size={15} sub>{RANGE[range]}</T>
+          <T size={15} sub>{net ? `${RANGE[range]}، ${netName(net)}` : RANGE[range]}</T>
           <T size={34} w="semibold" color={s.cuts ? undefined : s.watched ? c.text.good : undefined}>
             {!s.watched && !s.cuts ? 'لسه مفيش تسجيل' : s.cuts ? `النت قطع ${times(s.cuts)}` : 'من غير انقطاع'}
           </T>
@@ -61,8 +103,37 @@ export function History() {
           <Stat label="ثبات الخط" value={pct(s.uptime)} />
           <Stat label="مدة المراقبة" value={s.watched ? duration(s.watched) : '–'} />
         </View>
-        <Button icon="share-outline" label="ابعت تقرير لشركة النت" onPress={share} disabled={!s.watched} />
+        <View style={{ gap: 10 }}>
+          <Button icon="document-text" label={making ? 'بنجهز التقرير' : 'تقرير PDF للشركة'} onPress={pdf} disabled={!s.watched || making} />
+          <Button tone="quiet" icon="chatbubble-ellipses-outline" label="ابعته كرسالة" onPress={text} disabled={!s.watched} />
+        </View>
       </Glass>
+
+      <Section title="أسوأ وقت في اليوم" note={day.days >= NEED_DAYS ? `من قياسات ${netName(main)} في آخر أسبوعين. الأحمر أضعف من المعتاد.` : undefined}>
+        <View style={{ padding: 18, gap: 14 }}>
+          <View>
+            <T size={18} w="semibold">{day.days >= NEED_DAYS ? worst.title : 'محتاجين أيام مراقبة أكتر'}</T>
+            <T size={15} sub>{day.days >= NEED_DAYS ? worst.text : `لما يبقى فيه ${NEED_DAYS} أيام متسجلة هنقولك الخط بيضعف إمتى. دلوقتي فيه ${day.days}.`}</T>
+          </View>
+          {day.days > 0 && <DayHours hours={day.hours} />}
+        </View>
+      </Section>
+
+      {!net && nets.length > 1 && (
+        <Section title="مقارنة الشبكات" note="دوس على شبكة تشوف سجلها لوحدها">
+          {nets.map((n, i) => (
+            <Row
+              key={n.net}
+              first={i === 0}
+              icon={NET_ICON[n.net[0]] ?? 'globe'}
+              title={netName(n.net)}
+              detail={`${n.s.cuts ? `قطعت ${times(n.s.cuts)}` : 'من غير انقطاع'}، ثبات ${pct(n.s.uptime)}`}
+              onPress={() => setPicked(n.net)}
+              end={<T w="semibold" num>{unit(ms(n.s.ping), 'ms')}</T>}
+            />
+          ))}
+        </Section>
+      )}
 
       {s.ping !== null && (
         <Section title="متوسط Ping" note="النقطة الحمرا معناها إن النت قطع في الوقت ده">
@@ -80,6 +151,7 @@ export function History() {
         <Section key={name} title={name}>
           {list.map((o, i) => {
             const phone = o.cause === Cause.noNetwork;
+            const where = !net && !phone && o.net && nets.length > 1 ? `${netName(o.net)}: ` : '';
             return (
               <Row
                 key={o.start}
@@ -87,7 +159,7 @@ export function History() {
                 icon={phone ? 'phone-portrait-outline' : o.cause === Cause.router ? 'wifi' : 'cloud-offline'}
                 iconColor={phone ? c.sub : c.fill.bad}
                 title={o.end === null ? `من ${clock(o.start)}، مستمر` : clock(o.start)}
-                detail={o.cut ? `${causeName(o)}. المراقبة وقفت قبل ما يرجع` : causeName(o)}
+                detail={`${where}${causeName(o)}${o.cut ? '. مانعرفش رجع إمتى' : ''}`}
                 end={<T w="semibold" num>{duration(outageLength(o, now))}</T>}
               />
             );

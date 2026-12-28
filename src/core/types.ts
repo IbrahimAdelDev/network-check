@@ -10,6 +10,8 @@ export type Sample = {
   link: number;
   /** 0 = online. Anything else = no internet, and where it stopped. */
   cause: number;
+  /** Which network, such as "w:Home" or "c:Vodafone". See netName() in format.ts. */
+  net?: string;
 };
 
 export type Outage = {
@@ -18,6 +20,7 @@ export type Outage = {
   end: number | null;
   cause: number;
   link: number;
+  net?: string;
   /** Monitoring stopped before the internet came back, so the real end is unknown. */
   cut?: boolean;
 };
@@ -34,9 +37,13 @@ export type Hour = {
   down: number;
 };
 
+export type Hours = Record<string, Hour>;
+
 export type Data = {
   recent: Sample[];
-  hours: Record<string, Hour>;
+  hours: Hours;
+  /** The same hours, kept apart for each network. */
+  nets: Record<string, Hours>;
   outages: Outage[];
   /** Offline samples in a row that have not been confirmed as an outage yet. */
   pending: Sample[];
@@ -49,4 +56,8 @@ export type Settings = {
   interval: number;
   host: string;
   alerts: boolean;
+  /** Alert when the ping stays above this. 0 = off. */
+  pingLimit: number;
+  /** Start again after the phone restarts. */
+  autoStart: boolean;
 };

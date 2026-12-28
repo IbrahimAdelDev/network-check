@@ -1,7 +1,7 @@
 import { memo } from 'react';
 import { StyleSheet, View } from 'react-native';
-import { isOffline, level, measure, type Bucket, type Level } from '../core/engine';
-import { ms as fmt } from '../core/format';
+import { isOffline, level, measure, type Bucket, type DayHour, type Level } from '../core/engine';
+import { ms as fmt, unit } from '../core/format';
 import type { Sample } from '../core/types';
 import { useTheme } from '../theme';
 import { T } from './base';
@@ -33,7 +33,7 @@ export const Pulse = memo(function Pulse({ samples, height = 118 }: { samples: S
         })}
       </View>
       <View style={styles.ends}>
-        <T size={12} sub num>{m.ping === null ? ' ' : `من ${fmt(m.min)} إلى ${fmt(m.max)} ms`}</T>
+        <T size={12} sub num>{m.ping === null ? ' ' : `من ${fmt(m.min)} إلى ${unit(fmt(m.max), 'ms')}`}</T>
         <T size={12} sub>الآن</T>
       </View>
     </View>
@@ -89,6 +89,26 @@ export function PingBars({ items, label }: { items: Bucket[]; label: (b: Bucket,
           const text = label(b, i);
           return <View key={b.t} style={{ flex: 1, alignItems: 'center' }}>{text ? <View style={{ width: 60, alignItems: 'center' }}><T size={12} sub num numberOfLines={1}>{text}</T></View> : null}</View>;
         })}
+      </View>
+    </View>
+  );
+}
+
+/** The day as 24 columns, midnight to midnight. Weak hours stand out in red. */
+export function DayHours({ hours }: { hours: DayHour[] }) {
+  const c = useTheme();
+  const H = 64;
+  const top = Math.max(40, ...hours.map((h) => h.ping ?? 0));
+  const weak = hours.filter((h) => h.weak).length;
+  return (
+    <View accessible accessibilityLabel={`متوسط Ping على مدار اليوم، ${weak} ساعات أضعف من المعتاد`} style={{ gap: 6 }}>
+      <View style={{ flexDirection: 'row', height: H, alignItems: 'flex-end', gap: 3 }}>
+        {hours.map((h) => (
+          <View key={h.hour} style={{ flex: 1, height: h.ping === null ? 4 : Math.max(8, (h.ping / top) * H), borderRadius: 5, backgroundColor: h.ping === null ? c.track : h.weak ? c.fill.bad : c.fill.good }} />
+        ))}
+      </View>
+      <View style={styles.ends}>
+        {['12 ص', '6 ص', '12 م', '6 م', '12 ص'].map((t, i) => <T key={i} size={12} sub>{t}</T>)}
       </View>
     </View>
   );

@@ -13,10 +13,13 @@ export function demoData(now: number): Data {
   for (let t = now - 6.6 * DAY; t < now - 3000; t += t > now - HOUR ? 5000 : 20_000) {
     const cut = cuts.find((c) => t >= c.a && t < c.b);
     const hour = new Date(t).getHours();
-    const busy = hour >= 20 ? 22 : hour >= 17 ? 10 : 0;
+    const weekday = new Date(t).getDay();
+    const work = hour >= 10 && hour < 17 && weekday !== 5 && weekday !== 6 && now - t > 3 * HOUR;
+    const road = !work && (hour === 9 || hour === 17) && now - t > 3 * HOUR;
+    const busy = work ? 0 : hour >= 20 ? 22 : hour >= 17 ? 10 : 0;
     drift = drift * 0.9 + (rnd() - 0.5) * 4;
-    const ms = 25 + busy + drift + rnd() * (5 + busy / 3) + (rnd() < 0.03 ? 40 * rnd() : 0);
-    out.push({ t, link: 1, cause: cut ? cut.cause : 0, ms: cut || rnd() < 0.003 ? -1 : Math.round(ms * 10) / 10 });
+    const ms = (work ? 14 : road ? 48 : 25) + busy + drift + rnd() * (5 + busy / 3) + (rnd() < 0.03 ? 40 * rnd() : 0);
+    out.push({ t, link: road ? 2 : 1, net: work ? 'w:Office' : road ? 'c:Vodafone' : 'w:Home', cause: cut ? cut.cause : 0, ms: cut || rnd() < 0.003 ? -1 : Math.round(ms * 10) / 10 });
   }
   return ingest(emptyData(), out, 20_000);
 }

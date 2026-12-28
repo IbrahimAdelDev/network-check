@@ -1,5 +1,5 @@
 import { Cause, Link, type Outage } from './types';
-import type { Level, Summary, UseId } from './engine';
+import type { Level, Pattern, Summary, UseId } from './engine';
 
 const two = (n: number) => String(n).padStart(2, '0');
 
@@ -32,6 +32,8 @@ export function duration(ms: number): string {
 }
 
 export const ms = (n: number | null) => (n === null ? '–' : n < 10 ? String(Math.round(n * 10) / 10) : String(Math.round(n)));
+/** Keeps a number before its unit inside Arabic text. */
+export const unit = (value: string, name: string) => `\u2066${value} ${name}\u2069`;
 export function pct(n: number | null): string {
   if (n === null) return '–';
   // Never round a line that did go down up to a perfect 100.
@@ -41,6 +43,38 @@ export function pct(n: number | null): string {
 
 export const linkName = (l: number) =>
   ({ [Link.none]: 'مفيش شبكة', [Link.wifi]: 'Wi‑Fi', [Link.cellular]: 'بيانات الموبايل', [Link.ethernet]: 'كابل', [Link.vpn]: 'VPN' })[l] ?? 'شبكة';
+
+/** Turns a network id into words. Ids are made in NetId.kt and NetCheckModule.swift. */
+export function netName(id: string | undefined): string {
+  const name = id?.slice(2) ?? '';
+  switch (id?.[0]) {
+    case 'w': return name;
+    case 'g': return name ? `Wi‑Fi ${name}` : 'Wi‑Fi';
+    case 'c': return name || 'بيانات الموبايل';
+    case 'e': return 'كابل';
+    case 'v': return 'VPN';
+    default: return 'غير معروفة';
+  }
+}
+
+/** A speed in bytes per second, as a number and its unit. */
+export function speed(bytes: number | null): { value: string; unit: string } {
+  if (bytes === null) return { value: '–', unit: '' };
+  const kb = bytes / 1000;
+  return kb < 1000 ? { value: String(Math.round(kb)), unit: 'KB/s' } : { value: (kb / 1000).toFixed(1), unit: 'MB/s' };
+}
+
+const PART = (h: number) => (h < 4 ? 'بالليل' : h < 12 ? 'الصبح' : h < 16 ? 'الضهر' : h < 19 ? 'العصر' : 'بالليل');
+const hour12 = (h: number) => h % 12 || 12;
+
+export function worstText(p: Pattern): { title: string; text: string } {
+  if (!p.worst) return { title: 'مفيش وقت معين الخط بيضعف فيه', text: 'الجودة قريبة من بعضها طول اليوم.' };
+  const { from, to, ping, cuts } = p.worst;
+  const range = PART(from) === PART(to) ? `من ${hour12(from)} لـ ${hour12(to)} ${PART(from)}` : `من ${hour12(from)} ${PART(from)} لـ ${hour12(to)} ${PART(to)}`;
+  const slow = ping !== null && p.usual !== null && ping > p.usual * 1.2;
+  const why = [slow ? `الـ Ping بيوصل ${unit(ms(ping), 'ms')}، والمعتاد ${ms(p.usual)}` : '', cuts ? 'النت قطع في الوقت ده أكتر من يوم' : ''].filter(Boolean);
+  return { title: `الخط بيضعف ${range}`, text: `${why.join('. ')}.` };
+}
 
 export function causeName(o: Pick<Outage, 'cause' | 'link'>): string {
   switch (o.cause) {
@@ -63,7 +97,7 @@ export const useName: Record<UseId, string> = {
 export const times = (n: number) => (n === 1 ? 'مرة واحدة' : n === 2 ? 'مرتين' : n <= 10 ? `${n} مرات` : `${n} مرة`);
 
 /** Text to send to the internet provider. */
-export function report(s: Summary, title: string, now: number): string {
+export function report(s: Summary, title: string, now: number, net?: string): string {
   const line = s.outages.filter((o) => o.cause !== Cause.noNetwork);
   const rows = line.slice(0, 40).map((o) => {
     const len = o.end === null ? 'مستمر' : `${o.cut ? 'على الأقل ' : ''}${duration(o.end - o.start)}`;
@@ -72,6 +106,7 @@ export function report(s: Summary, title: string, now: number): string {
   return [
     `تقرير جودة الإنترنت – ${title}`,
     `وقت التقرير: ${dayName(now, now)} ${shortDate(now)} ${clock(now)}`,
+    ...(net ? [`الشبكة: ${netName(net)}`] : []),
     `مدة المراقبة: ${duration(s.watched)}`,
     '',
     `عدد مرات الانقطاع: ${line.length}`,

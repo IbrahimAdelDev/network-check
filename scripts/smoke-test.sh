@@ -32,11 +32,23 @@ wait_text() {
   done
   return 1
 }
+scroll_to() {
+  for _ in 1 2 3 4 5 6; do
+    screen | grep -q "$1" && return 0
+    adb shell input swipe 540 1500 540 800 400; sleep 1
+  done
+  return 1
+}
+texts() { screen | grep -oP '(text|content-desc)="\K[^"]+' | head -60; }
+samples() { adb shell cat /data/data/$APP/files/netcheck-samples.log; }
 open_app() { adb shell monkey -p $APP -c android.intent.category.LAUNCHER 1 >/dev/null; }
 
 adb root >/dev/null; sleep 3; adb wait-for-device
 adb install -r "$APK" || fail "Install" "APK did not install"
 adb shell pm grant $APP android.permission.POST_NOTIFICATIONS
+adb shell pm grant $APP android.permission.ACCESS_COARSE_LOCATION
+adb shell pm grant $APP android.permission.ACCESS_FINE_LOCATION
+adb shell cmd location set-location-enabled true
 adb shell settings put global hide_error_dialogs 1
 sleep 20
 adb logcat -c
@@ -67,6 +79,35 @@ say "Background" "$LINES measurements while the app was not on screen. Last: $(e
 
 open_app
 wait_text "إيقاف المراقبة" || fail "Return" "$(crashes)"
+say "Return" "The app came back with monitoring still on"
+
+tap_text "السجل"; sleep 3
+scroll_to "تقرير PDF للشركة" || fail "PDF button" "$(texts)"
+tap_text "تقرير PDF للشركة"; sleep 12
+PDF=$(adb shell "ls -l /data/data/$APP/cache/network-report-*.pdf" | awk '{print $5}')
+[ "${PDF:-0}" -gt 3000 ] || fail "PDF" "$(adb shell ls -lR /data/data/$APP/cache | head -30) $(texts) $(crashes)"
+adb shell dumpsys activity activities | grep -qE "ResolverActivity|ChooserActivity" || fail "Share sheet" "$(texts) $(crashes)"
+say "PDF" "Report of $PDF bytes made, and the share sheet opened"
+adb shell input keyevent KEYCODE_BACK; sleep 3
+
+tap_text "الإعدادات"; sleep 3
+scroll_to "ضيف الـ Widget" || fail "Widget row" "$(texts)"
+tap_text "ضيف الـ Widget"; sleep 6
+tap_text "Add to home screen" || tap_text "Add automatically" || tap_text "Add" || fail "Widget dialog" "$(texts)"
+sleep 8
+adb shell input keyevent KEYCODE_HOME; sleep 10
+UI=$(texts)
+echo "$UI" | grep -qE "الخط (تمام|بطيء|ضعيف)" || fail "Widget" "$UI $(adb shell dumpsys appwidget | grep -A12 networkcheck | head -40)"
+say "Widget" "On the home screen: $(echo "$UI" | grep -A6 -E 'الخط ' | tr '\n' ' ')"
 JS=$(crashes)
 [ -z "$JS" ] || fail "Errors in log" "$JS"
-say "Return" "The app came back with monitoring still on and no errors"
+
+BEFORE=$(samples | wc -l)
+adb reboot; sleep 20; adb wait-for-device
+until [ "$(adb shell getprop sys.boot_completed | tr -d '\r')" = 1 ]; do sleep 3; done
+sleep 60
+adb root >/dev/null; sleep 4; adb wait-for-device
+adb shell dumpsys activity services $APP | grep -q "isForeground=true" || fail "After reboot" "$(adb shell dumpsys activity services $APP | head -30) $(adb logcat -d | grep -i networkcheck | tail -15)"
+AFTER=$(samples | wc -l)
+[ "$AFTER" -gt "$BEFORE" ] || fail "After reboot" "$BEFORE then $AFTER samples"
+say "Reboot" "Monitoring started again by itself. Last: $(samples | tail -1)"

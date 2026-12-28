@@ -1,11 +1,11 @@
-import { Cause, Link, type Data, type Hour, type Outage, type Sample } from './types';
+import { Cause, Link, type Data, type Hour, type Hours, type Outage, type Sample } from './types';
 
 export const HOUR = 3_600_000;
 export const DAY = 24 * HOUR;
 const RECENT = 720;
 const KEEP_DAYS = 31;
 
-export const emptyData = (): Data => ({ recent: [], hours: {}, outages: [], pending: [] });
+export const emptyData = (): Data => ({ recent: [], hours: {}, nets: {}, outages: [], pending: [] });
 const emptyHour = (): Hour => ({ n: 0, sum: 0, dsum: 0, dn: 0, lost: 0, watched: 0, down: 0 });
 
 export const isOffline = (s: Sample) => s.cause !== Cause.online;
@@ -17,8 +17,9 @@ export const gapLimit = (interval: number) => Math.max(30_000, interval * 4);
 export function parseLog(text: string): Sample[] {
   const out: Sample[] = [];
   for (const line of text.split('\n')) {
-    const [t, ms, link, cause] = line.split(',').map(Number);
-    if (t > 0 && [ms, link, cause].every(Number.isFinite)) out.push({ t, ms, link, cause });
+    const parts = line.split(',');
+    const [t, ms, link, cause] = parts.slice(0, 4).map(Number);
+    if (t > 0 && [ms, link, cause].every(Number.isFinite)) out.push({ t, ms, link, cause, net: parts.slice(4).join(',') });
   }
   return out;
 }
@@ -26,13 +27,14 @@ export function parseLog(text: string): Sample[] {
 const hourKey = (t: number) => String(Math.floor(t / HOUR) * HOUR);
 
 /** Adds the time between two samples to the hours it falls in. */
-function addTime(hours: Data['hours'], from: number, to: number, down: boolean) {
+function addTime(hourAt: (t: number) => Hour[], from: number, to: number, down: boolean) {
   let a = from;
   while (a < to) {
     const b = Math.min(to, (Math.floor(a / HOUR) + 1) * HOUR);
-    const h = (hours[hourKey(a)] ??= emptyHour());
-    h.watched += b - a;
-    if (down) h.down += b - a;
+    for (const h of hourAt(a)) {
+      h.watched += b - a;
+      if (down) h.down += b - a;
+    }
     a = b;
   }
 }
@@ -51,17 +53,30 @@ function commonCause(samples: Sample[]): number {
 export function ingest(data: Data, samples: Sample[], interval: number): Data {
   if (!samples.length) return data;
   const hours = { ...data.hours };
+  const nets = { ...data.nets };
   const outages = data.outages.map((o) => ({ ...o }));
   let recent = data.recent.slice();
   let pending = data.pending.slice();
   const touched = new Set<string>();
-  const hourAt = (t: number) => {
-    const k = hourKey(t);
-    if (!touched.has(k)) {
-      hours[k] = { ...(hours[k] ?? emptyHour()) };
-      touched.add(k);
+  // Copies an hour before its first change, so that the old data stays as it was.
+  const open1 = (set: Hours, id: string, k: string) => {
+    if (!touched.has(id + '|' + k)) {
+      set[k] = { ...(set[k] ?? emptyHour()) };
+      touched.add(id + '|' + k);
     }
-    return hours[k];
+    return set[k];
+  };
+  const hourAt = (t: number, net?: string): Hour[] => {
+    const k = hourKey(t);
+    const out = [open1(hours, '', k)];
+    if (net) {
+      if (!touched.has(net)) {
+        nets[net] = { ...nets[net] };
+        touched.add(net);
+      }
+      out.push(open1(nets[net], net, k));
+    }
+    return out;
   };
 
   for (const s of samples) {
@@ -79,16 +94,23 @@ export function ingest(data: Data, samples: Sample[], interval: number): Data {
       }
       pending = [];
     } else if (prev && prev.cause !== Cause.noNetwork) {
-      hourAt(prev.t);
-      hourAt(s.t);
-      addTime(hours, prev.t, s.t, isOffline(prev));
+      addTime((t) => hourAt(t, prev.net), prev.t, s.t, isOffline(prev));
     }
 
-    const h = hourAt(s.t);
+    const same = !!prev && prev.net === s.net;
+    if (open && !gap && !same && s.cause !== Cause.noNetwork && open.cause !== Cause.noNetwork) {
+      // The phone moved to another network. What happened to the old line is unknown from here on.
+      open.end = s.t;
+      open.cut = true;
+      open = undefined;
+      pending = [];
+    }
+
+    const add = (f: (h: Hour) => void) => hourAt(s.t, s.net).forEach(f);
     if (isOffline(s)) {
       pending.push(s);
       if (!open && pending.length === 2) {
-        outages.push({ start: pending[0].t, end: null, cause: commonCause(pending), link: pending[0].link });
+        outages.push({ start: pending[0].t, end: null, cause: commonCause(pending), link: pending[0].link, net: pending[0].net });
       } else if (open && pending.length <= 200) {
         open.cause = commonCause(pending);
       }
@@ -97,14 +119,17 @@ export function ingest(data: Data, samples: Sample[], interval: number): Data {
       if (open) open.end = s.t;
       pending = [];
       if (s.ms >= 0) {
-        h.n++;
-        h.sum += s.ms;
-        if (!gap && prev && prev.ms >= 0) {
-          h.dsum += Math.abs(s.ms - prev.ms);
-          h.dn++;
-        }
+        const diff = !gap && same && prev && prev.ms >= 0 ? Math.abs(s.ms - prev.ms) : null;
+        add((h) => {
+          h.n++;
+          h.sum += s.ms;
+          if (diff !== null) {
+            h.dsum += diff;
+            h.dn++;
+          }
+        });
       } else {
-        h.lost++;
+        add((h) => h.lost++);
       }
     }
     recent.push(s);
@@ -113,7 +138,14 @@ export function ingest(data: Data, samples: Sample[], interval: number): Data {
   recent = recent.slice(-RECENT);
   const oldest = recent[recent.length - 1].t - KEEP_DAYS * DAY;
   for (const k of Object.keys(hours)) if (Number(k) < oldest) delete hours[k];
-  return { recent, hours, pending, outages: outages.filter((o) => (o.end ?? Infinity) > oldest).slice(-2000) };
+  for (const [id, set] of Object.entries(nets)) {
+    const old = Object.keys(set).filter((k) => Number(k) < oldest);
+    if (!old.length) continue;
+    const left = Object.fromEntries(Object.entries(set).filter(([k]) => Number(k) >= oldest));
+    if (Object.keys(left).length) nets[id] = left;
+    else delete nets[id];
+  }
+  return { recent, hours, nets, pending, outages: outages.filter((o) => (o.end ?? Infinity) > oldest).slice(-2000) };
 }
 
 /** Called when the user stops monitoring: an open outage ends at the last thing we know. */
@@ -178,10 +210,12 @@ export function level(m: Live): Level {
 
 export const outageLength = (o: Outage, now: number) => (o.end ?? now) - o.start;
 
+const hoursOf = (data: Data, net?: string): Hours => (net ? data.nets[net] ?? {} : data.hours);
+
 export type Bucket = { t: number; ping: number | null; watched: number; down: number; cuts: number };
 
 /** Hour or day columns ending now, in local time. */
-export function buckets(data: Data, unit: 'hour' | 'day', count: number, now: number): Bucket[] {
+export function buckets(data: Data, unit: 'hour' | 'day', count: number, now: number, net?: string): Bucket[] {
   const edges: number[] = [];
   const d = new Date(now);
   d.setMinutes(0, 0, 0);
@@ -197,7 +231,7 @@ export function buckets(data: Data, unit: 'hour' | 'day', count: number, now: nu
     for (let i = out.length - 1; i >= 0; i--) if (t >= out[i].t) return out[i];
     return undefined;
   };
-  for (const [k, h] of Object.entries(data.hours)) {
+  for (const [k, h] of Object.entries(hoursOf(data, net))) {
     const b = at(Number(k));
     if (!b) continue;
     b.sum += h.sum;
@@ -206,6 +240,7 @@ export function buckets(data: Data, unit: 'hour' | 'day', count: number, now: nu
     b.down += h.down;
   }
   for (const o of data.outages) {
+    if (net && o.net !== net) continue;
     const b = o.cause !== Cause.noNetwork ? at(o.start) : undefined;
     if (b) b.cuts++;
   }
@@ -224,11 +259,11 @@ export type Summary = {
   jitter: number | null;
 };
 
-export function summary(data: Data, from: number, now: number): Summary {
-  const outages = data.outages.filter((o) => (o.end ?? now) > from).reverse();
+export function summary(data: Data, from: number, now: number, net?: string): Summary {
+  const outages = data.outages.filter((o) => (o.end ?? now) > from && (!net || o.net === net)).reverse();
   const line = outages.filter((o) => o.cause !== Cause.noNetwork);
   const t = emptyHour();
-  for (const [k, h] of Object.entries(data.hours)) {
+  for (const [k, h] of Object.entries(hoursOf(data, net))) {
     if (Number(k) + HOUR <= from) continue;
     for (const f of Object.keys(t) as (keyof Hour)[]) t[f] += h[f];
   }
@@ -246,3 +281,74 @@ export function summary(data: Data, from: number, now: number): Summary {
 }
 
 export const isLan = (link: number) => link === Link.wifi || link === Link.ethernet;
+
+/** Networks watched since `from`, the most used first. */
+export function networks(data: Data, from: number, now: number): { net: string; s: Summary }[] {
+  return Object.keys(data.nets)
+    .map((net) => ({ net, s: summary(data, from, now, net) }))
+    .filter((x) => x.s.watched > 0)
+    .sort((a, b) => b.s.watched - a.s.watched);
+}
+
+export type DayHour = { hour: number; ping: number | null; downShare: number; weak: boolean };
+export type Pattern = {
+  hours: DayHour[];
+  /** Days with enough monitoring. Below NEED_DAYS nothing is claimed. */
+  days: number;
+  /** The usual ping, outside the weak hours. */
+  usual: number | null;
+  /** The worst stretch of the day. `to` is the hour after its last one. */
+  worst: { from: number; to: number; ping: number | null; cuts: boolean } | null;
+};
+export const NEED_DAYS = 3;
+
+const middle = (list: number[]) => [...list].sort((a, b) => a - b)[Math.floor(list.length / 2)];
+
+/** Looks for the time of day at which the line is weaker, day after day. */
+export function pattern(data: Data, from: number, net?: string): Pattern {
+  const slots = Array.from({ length: 24 }, () => ({ pings: [] as number[], bad: 0, days: 0, watched: 0, down: 0 }));
+  const days = new Map<string, number>();
+  for (const [k, h] of Object.entries(hoursOf(data, net))) {
+    if (Number(k) < from || h.watched < 10 * 60_000) continue;
+    const d = new Date(Number(k));
+    const s = slots[d.getHours()];
+    s.days++;
+    s.watched += h.watched;
+    s.down += h.down;
+    if (h.down > 20_000) s.bad++;
+    if (h.n) s.pings.push(h.sum / h.n);
+    const day = d.toDateString();
+    days.set(day, (days.get(day) ?? 0) + 1);
+  }
+  const known = slots.filter((s) => s.pings.length).map((s) => middle(s.pings));
+  const usual = known.length ? middle(known) : null;
+  const hours = slots.map((s, hour): DayHour => {
+    const ping = s.pings.length ? middle(s.pings) : null;
+    // Weak = clearly slower than usual, or cut on two days or more. One bad day is not a pattern.
+    const slow = ping !== null && usual !== null && s.days >= 2 && ping > usual * 1.35 && ping > usual + 10;
+    return { hour, ping, downShare: s.watched ? s.down / s.watched : 0, weak: slow || s.bad >= 2 };
+  });
+  const enough = [...days.values()].filter((n) => n >= 3).length;
+
+  let worst: Pattern['worst'] = null;
+  if (enough >= NEED_DAYS && usual !== null && hours.some((h) => !h.weak)) {
+    let top = 0;
+    for (let start = 0; start < 24; start++) {
+      // Stretches can run past midnight, so walk around the clock from each beginning.
+      if (!hours[start].weak || hours[(start + 23) % 24].weak) continue;
+      const list: DayHour[] = [];
+      for (let i = start; hours[i % 24].weak; i++) list.push(hours[i % 24]);
+      const score = list.reduce((a, h) => a + (h.ping ?? usual) / usual + h.downShare * 50, 0);
+      if (score <= top) continue;
+      top = score;
+      const pings = list.flatMap((h) => (h.ping === null ? [] : [h.ping]));
+      worst = {
+        from: start,
+        to: (start + list.length) % 24,
+        ping: pings.length ? pings.reduce((a, b) => a + b, 0) / pings.length : null,
+        cuts: list.some((h) => slots[h.hour].bad >= 2),
+      };
+    }
+  }
+  return { hours, days: enough, usual, worst };
+}

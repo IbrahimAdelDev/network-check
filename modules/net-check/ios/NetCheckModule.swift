@@ -67,7 +67,15 @@ public class NetCheckModule: Module {
           link = 4
         }
       }
-      return ["link": link, "gateway": self.gateway().map { "\($0)" } ?? ""]
+      let router = self.gateway().map { "\($0)" } ?? ""
+      // iOS gives the name of a Wi-Fi network only to apps with a paid entitlement.
+      let ids = ["", "g:\(router)", "c:", "e:", "v:"]
+      return ["link": link, "gateway": router, "net": ids[link]]
+    }
+
+    // Bytes received and sent by the whole phone since it was switched on.
+    Function("traffic") { () -> [Double] in
+      trafficTotals()
     }
   }
 
@@ -88,6 +96,27 @@ public class NetCheckModule: Module {
 private func elapsed(since start: DispatchTime) -> Double {
   let ns = DispatchTime.now().uptimeNanoseconds - start.uptimeNanoseconds
   return (Double(ns) / 100_000).rounded() / 10
+}
+
+private func trafficTotals() -> [Double] {
+  var first: UnsafeMutablePointer<ifaddrs>?
+  guard getifaddrs(&first) == 0 else { return [0, 0] }
+  defer { freeifaddrs(first) }
+  var down = 0.0
+  var up = 0.0
+  var next = first
+  while let item = next?.pointee {
+    let name = String(cString: item.ifa_name)
+    if name.hasPrefix("en") || name.hasPrefix("pdp_ip"),
+      let address = item.ifa_addr, address.pointee.sa_family == UInt8(AF_LINK),
+      let raw = item.ifa_data {
+      let data = raw.assumingMemoryBound(to: if_data.self).pointee
+      down += Double(data.ifi_ibytes)
+      up += Double(data.ifi_obytes)
+    }
+    next = item.ifa_next
+  }
+  return [down, up]
 }
 
 /// Times one TCP handshake: a single round trip.

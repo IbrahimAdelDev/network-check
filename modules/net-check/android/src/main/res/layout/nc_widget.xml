@@ -1,0 +1,125 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+  android:id="@+id/nc_root"
+  android:layout_width="match_parent"
+  android:layout_height="match_parent"
+  android:background="@drawable/nc_widget_bg"
+  android:gravity="center_vertical"
+  android:layoutDirection="rtl"
+  android:orientation="vertical"
+  android:paddingHorizontal="16dp"
+  android:paddingVertical="8dp">
+
+  <LinearLayout
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:gravity="center_vertical"
+    android:orientation="horizontal">
+
+    <ImageView
+      android:id="@+id/nc_dot"
+      android:layout_width="10dp"
+      android:layout_height="10dp"
+      android:importantForAccessibility="no"
+      android:src="@drawable/nc_dot_good" />
+
+    <TextView
+      android:id="@+id/nc_state"
+      android:layout_width="0dp"
+      android:layout_height="wrap_content"
+      android:layout_marginStart="8dp"
+      android:layout_weight="1"
+      android:maxLines="1"
+      android:text="الخط تمام"
+      android:textColor="@color/nc_ink"
+      android:textSize="14sp" />
+  </LinearLayout>
+
+  <LinearLayout
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:gravity="center_vertical"
+    android:orientation="horizontal">
+
+    <LinearLayout
+      android:layout_width="0dp"
+      android:layout_height="wrap_content"
+      android:layout_weight="1"
+      android:baselineAligned="true"
+      android:orientation="horizontal">
+
+      <TextView
+        android:id="@+id/nc_ping"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:fontFamily="sans-serif-light"
+        android:includeFontPadding="false"
+        android:maxLines="1"
+        android:text="24"
+        android:textColor="@color/nc_ink"
+        android:textSize="36sp" />
+
+      <TextView
+        android:id="@+id/nc_unit"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="4dp"
+        android:maxLines="1"
+        android:text="ms"
+        android:textColor="@color/nc_sub"
+        android:textSize="13sp" />
+    </LinearLayout>
+
+    <LinearLayout
+      android:layout_width="wrap_content"
+      android:layout_height="wrap_content"
+      android:layoutDirection="ltr"
+      android:orientation="vertical">
+
+      <LinearLayout
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <ImageView
+          android:layout_width="14dp"
+          android:layout_height="14dp"
+          android:contentDescription="تحميل"
+          android:src="@drawable/nc_down" />
+
+        <TextView
+          android:id="@+id/nc_down"
+          android:layout_width="wrap_content"
+          android:layout_height="wrap_content"
+          android:layout_marginStart="4dp"
+          android:maxLines="1"
+          android:text="0 KB/s"
+          android:textColor="@color/nc_ink"
+          android:textSize="13sp" />
+      </LinearLayout>
+
+      <LinearLayout
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <ImageView
+          android:layout_width="14dp"
+          android:layout_height="14dp"
+          android:contentDescription="رفع"
+          android:src="@drawable/nc_up" />
+
+        <TextView
+          android:id="@+id/nc_up"
+          android:layout_width="wrap_content"
+          android:layout_height="wrap_content"
+          android:layout_marginStart="4dp"
+          android:maxLines="1"
+          android:text="0 KB/s"
+          android:textColor="@color/nc_ink"
+          android:textSize="13sp" />
+      </LinearLayout>
+    </LinearLayout>
+  </LinearLayout>
+</LinearLayout>

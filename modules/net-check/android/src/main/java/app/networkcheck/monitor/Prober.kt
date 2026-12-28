@@ -30,7 +30,13 @@ object Cause {
   const val UNKNOWN = 4
 }
 
-data class NetInfo(val link: Int, val gateway: InetAddress?, val dns: List<InetAddress>)
+/** [id] tells networks apart in the record: see netName() in src/core/format.ts. */
+data class NetInfo(
+  val link: Int,
+  val gateway: InetAddress?,
+  val dns: List<InetAddress>,
+  val id: String
+)
 
 object Prober {
   /**
@@ -70,7 +76,7 @@ object Prober {
   }
 
   fun netInfo(context: Context): NetInfo {
-    val none = NetInfo(Link.NONE, null, emptyList())
+    val none = NetInfo(Link.NONE, null, emptyList(), "")
     return try {
       val manager =
         context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
@@ -89,11 +95,8 @@ object Prober {
         ?.mapNotNull { it.gateway }
         ?.filter { !it.isAnyLocalAddress }
         ?: emptyList()
-      NetInfo(
-        link,
-        gateways.firstOrNull { it is Inet4Address } ?: gateways.firstOrNull(),
-        props?.dnsServers ?: emptyList()
-      )
+      val gateway = gateways.firstOrNull { it is Inet4Address } ?: gateways.firstOrNull()
+      NetInfo(link, gateway, props?.dnsServers ?: emptyList(), NetId.of(context, link, gateway))
     } catch (e: Exception) {
       none
     }

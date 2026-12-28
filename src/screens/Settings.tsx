@@ -1,5 +1,6 @@
+import { useState } from 'react';
 import { Alert, Linking, Platform, Pressable, Switch, View } from 'react-native';
-import { clearHistory, update, useStore, worksInBackground } from '../core/store';
+import { allowWifiName, canReadWifi, clearHistory, pinWidget, update, useStore, worksInBackground } from '../core/store';
 import { isDemo } from '../core/native';
 import { useTheme } from '../theme';
 import { Icon, Row, Section, Segmented, T, Title } from '../ui/base';
@@ -16,6 +17,18 @@ const mbPerDay = (interval: number) => Math.max(1, Math.round((86_400_000 / inte
 export function Settings() {
   const c = useTheme();
   const { settings: s } = useStore();
+  const [wifi, setWifi] = useState(canReadWifi);
+
+  const askWifi = async () => {
+    if (await allowWifiName()) setWifi(true);
+    else Alert.alert('الإذن مش متاح', 'من إعدادات التطبيق ← الأذونات ← الموقع، اختار «أثناء استخدام التطبيق».', [{ text: 'إلغاء', style: 'cancel' }, { text: 'افتح الإعدادات', onPress: () => Linking.openSettings() }]);
+  };
+  const addWidget = () => {
+    if (!pinWidget()) Alert.alert('ضيفه بنفسك', 'اضغط مطولًا على الشاشة الرئيسية، اختار الأدوات (Widgets)، ودور على Network Check.');
+  };
+  const toggle = (key: 'alerts' | 'autoStart') => (
+    <Switch value={s[key]} onValueChange={(v) => update({ [key]: v })} trackColor={{ true: c.fill.good, false: c.track }} thumbColor="#FFFFFF" />
+  );
 
   const clear = () => {
     if (isDemo) return clearHistory();
@@ -47,14 +60,26 @@ export function Settings() {
         ))}
       </Section>
 
+      {worksInBackground && (
+        <>
+          <Section title="التنبيهات" note="تنبيه الـ Ping بييجي لما يفضل عالي، مش مع أي قياس شاذ">
+            <Row first icon="notifications" title="لما النت يقطع ويرجع" end={toggle('alerts')} />
+            <View style={{ padding: 12, gap: 8 }}>
+              <T w="medium" style={{ paddingHorizontal: 6 }}>لما الـ Ping يعدّي (ms)</T>
+              <Segmented value={s.pingLimit} onChange={(pingLimit) => update({ pingLimit })} options={[{ v: 0, label: 'مقفول' }, ...[100, 150, 250].map((v) => ({ v, label: String(v) }))]} />
+            </View>
+          </Section>
+
+          <Section title="الشاشة الرئيسية والشبكات" note={wifi ? undefined : 'أندرويد بيعتبر اسم الشبكة معلومة مكان، فلازم إذن الموقع. الاسم بيفضل على موبايلك بس.'}>
+            <Row first icon="apps" title="ضيف الـ Widget" detail="حالة النت والـ Ping والسرعة" onPress={addWidget} end={<Icon name="add" color={c.accent} />} />
+            <Row icon="wifi" title="تمييز الشبكات بالاسم" detail={wifi ? 'شغال' : 'لازم إذن الموقع'} onPress={wifi ? undefined : askWifi} end={wifi ? <Icon name="checkmark" color={c.accent} /> : <Icon name="chevron-back" size={18} color={c.sub} />} />
+          </Section>
+        </>
+      )}
+
       {worksInBackground ? (
         <Section title="المراقبة في الخلفية" note="على سامسونج: من إعدادات التطبيق ادخل على البطارية واختار «غير مقيد»، عشان النظام مايقفلش المراقبة.">
-          <Row
-            first
-            icon="notifications"
-            title="تنبيه لما النت يقطع ويرجع"
-            end={<Switch value={s.alerts} onValueChange={(alerts) => update({ alerts })} trackColor={{ true: c.fill.good, false: c.track }} thumbColor="#FFFFFF" />}
-          />
+          <Row first icon="refresh-circle" title="تشتغل لوحدها بعد الريستارت" end={toggle('autoStart')} />
           <Row icon="battery-charging" title="افتح إعدادات التطبيق" onPress={() => Linking.openSettings()} end={<Icon name="chevron-back" size={18} color={c.sub} />} />
         </Section>
       ) : Platform.OS === 'ios' ? (

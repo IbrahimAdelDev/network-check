@@ -13,10 +13,21 @@ const sim = async (base: number, spread: number) => {
   await wait(Math.min(v, 200));
   return Math.round(v * 10) / 10;
 };
+let rx = 0;
+let tx = 0;
+let last = Date.now();
 const native: Native = {
   tcpPing: (host) => sim(host === '1.1.1.1' ? 27 : host === '8.8.8.8' ? 34 : host === '9.9.9.9' ? 58 : 46, 7),
   gatewayPing: () => sim(3, 1),
   dnsPing: () => sim(19, 4),
-  netInfo: () => ({ link: 1, gateway: '192.168.1.1' }),
+  netInfo: () => ({ link: 1, gateway: '192.168.1.1', net: 'w:Home' }),
+  traffic: () => {
+    const now = Date.now();
+    const s = (now - last) / 1000;
+    last = now;
+    rx += s * (900_000 + Math.random() * 1_400_000);
+    tx += s * (30_000 + Math.random() * 90_000);
+    return [rx, tx];
+  },
 };
 export default native;

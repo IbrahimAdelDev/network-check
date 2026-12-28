@@ -21,7 +21,7 @@ import { Glass, Icon, T, tap, type IconName } from './ui/base';
 
 SplashScreen.preventAutoHideAsync().catch(() => {});
 
-const TABS: { id: string; name: string; icon: IconName; on: IconName; Screen: () => React.JSX.Element }[] = [
+const TABS: { id: string; name: string; icon: IconName; on: IconName; Screen: (p: { go: (tab: string) => void }) => React.JSX.Element }[] = [
   { id: 'home', name: 'المراقبة', icon: 'pulse-outline', on: 'pulse', Screen: Home },
   { id: 'log', name: 'السجل', icon: 'time-outline', on: 'time', Screen: History },
   { id: 'check', name: 'الفحص', icon: 'search-outline', on: 'search', Screen: Check },
@@ -50,7 +50,7 @@ function Shell() {
           showsVerticalScrollIndicator={false}
           contentContainerStyle={{ paddingTop: insets.top + 12, paddingBottom: insets.bottom + 116, paddingHorizontal: 16, gap: 22, width: '100%', maxWidth: 560, alignSelf: 'center' }}
         >
-          <Screen />
+          <Screen go={setTab} />
           {isDemo && <T size={13} sub style={{ textAlign: 'center' }}>معاينة للشكل بأرقام تجريبية. القياس الحقيقي على الموبايل.</T>}
         </ScrollView>
       </BlurTargetView>

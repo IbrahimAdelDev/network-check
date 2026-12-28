@@ -1,0 +1,8 @@
+<resources>
+  <string name="nc_widget_label">حالة النت</string>
+  <string name="nc_widget_about">حالة الخط والـ Ping والسرعة الحالية</string>
+  <color name="nc_bg">#F2FFFFFF</color>
+  <color name="nc_ink">#0C1116</color>
+  <color name="nc_sub">#56606B</color>
+  <dimen name="nc_radius">24dp</dimen>
+</resources>

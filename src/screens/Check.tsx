@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, View } from 'react-native';
 import { diagnose, emptyDiagnosis, loadLevel, loadTest, MAX_MB, SERVERS, type Load, type Path, type Step } from '../core/checks';
 import type { Level } from '../core/engine';
-import { ms, pct } from '../core/format';
+import { ms, pct, unit } from '../core/format';
 import { useTheme } from '../theme';
 import { Button, Glass, Icon, Mark, Row, Section, Stat, T, Title, type IconName } from '../ui/base';
 
@@ -32,7 +32,7 @@ function Hop({ step, icon, name }: { step: Step; icon: IconName; name: string })
         {step.state === 'run' ? <ActivityIndicator color={c.accent} /> : <Icon name={icon} size={24} color={done ? (l === 'bad' ? '#FFFFFF' : '#06210F') : c.sub} />}
       </View>
       <T size={14} w="semibold" style={{ marginTop: 6 }}>{name}</T>
-      <T size={13} num color={c.text[l]} numberOfLines={1}>{step.ms !== undefined ? `${ms(step.ms)} ms` : WORD[step.state] || ' '}</T>
+      <T size={13} num color={c.text[l]} numberOfLines={1}>{step.ms !== undefined ? unit(ms(step.ms), 'ms') : WORD[step.state] || ' '}</T>
     </View>
   );
 }
@@ -97,7 +97,7 @@ export function Check() {
                 key={s.host}
                 first={i === 0}
                 title={s.name}
-                end={v === undefined ? <ActivityIndicator color={c.accent} /> : v < 0 ? <Mark level="bad" label="مابيردش" /> : <Mark level={v > 200 ? 'fair' : 'good'} label={`${ms(v)} ms`} />}
+                end={v === undefined ? <ActivityIndicator color={c.accent} /> : v < 0 ? <Mark level="bad" label="مابيردش" /> : <Mark level={v > 200 ? 'fair' : 'good'} label={unit(ms(v), 'ms')} />}
               />
             );
           })}

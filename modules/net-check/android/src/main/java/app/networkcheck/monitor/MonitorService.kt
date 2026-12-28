@@ -17,19 +17,19 @@ import androidx.core.content.ContextCompat
 class MonitorService : Service() {
   private var worker: Thread? = null
   private var wakeLock: PowerManager.WakeLock? = null
+  private var statusText = "بدأنا القياس"
 
   override fun onBind(intent: Intent?): IBinder? = null
 
   override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
     if (intent?.action == ACTION_STOP) {
+      prefs(this).edit().putBoolean("wanted", false).apply()
       shutDown()
       return START_NOT_STICKY
     }
     try {
       createChannels()
-      ServiceCompat.startForeground(
-        this, ID_STATUS, statusNotification("بدأنا القياس"), TYPE_SPECIAL_USE
-      )
+      goForeground()
     } catch (e: Exception) {
       // Android can refuse a restart from the background. The app offers to start it again.
       shutDown()
@@ -41,6 +41,20 @@ class MonitorService : Service() {
       worker = Thread({ loop() }, "netcheck-monitor").also { it.start() }
     }
     return START_STICKY
+  }
+
+  private fun goForeground() {
+    val note = statusNotification(statusText)
+    if (NetId.canReadWifi(this)) {
+      try {
+        // With this type the Wi-Fi name stays readable after the app is closed. Android refuses it
+        // when the service starts by itself after a reboot.
+        ServiceCompat.startForeground(this, ID_STATUS, note, TYPE_SPECIAL_USE or TYPE_LOCATION)
+        return
+      } catch (e: SecurityException) {
+      }
+    }
+    ServiceCompat.startForeground(this, ID_STATUS, note, TYPE_SPECIAL_USE)
   }
 
   override fun onDestroy() {
@@ -63,6 +77,7 @@ class MonitorService : Service() {
     } catch (e: Exception) {
     }
     wakeLock = null
+    StatusWidget.refresh(this, null)
   }
 
   private fun acquireWakeLock() {
@@ -80,6 +95,10 @@ class MonitorService : Service() {
     var failures = 0
     var offlineSince = 0L
     var alerted = false
+    val traffic = Traffic()
+    val pings = java.util.ArrayDeque<Double>()
+    var slow = false
+    var slowAlertAt = 0L
 
     while (isRunning && !me.isInterrupted) {
       val config = prefs(this)
@@ -107,7 +126,8 @@ class MonitorService : Service() {
         }
       }
       if (!isRunning || me.isInterrupted) return
-      SampleLog.append(this, time, ping, info.link, cause)
+      SampleLog.append(this, time, ping, info.link, cause, info.id)
+      val speed = traffic.read()
 
       if (cause == Cause.ONLINE) {
         if (alerted) {
@@ -115,15 +135,30 @@ class MonitorService : Service() {
           alerted = false
         }
         failures = 0
-        notifySafely(
-          ID_STATUS,
-          statusNotification(if (ping >= 0) "متصل · Ping ${Math.round(ping)} ms" else "متصل · فيه حزمة ضاعت")
-        )
+        val pingText = if (ping >= 0) "Ping ${Math.round(ping)} ms" else "حزمة ضاعت"
+        status("$pingText · تحميل ${Traffic.text(speed.down)} · رفع ${Traffic.text(speed.up)}")
+
+        if (ping >= 0) pings.addLast(ping)
+        while (pings.size > SLOW_SAMPLES) pings.removeFirst()
+        val limit = config.getInt("pingLimit", 0)
+        if (limit > 0 && pings.size == SLOW_SAMPLES) {
+          // The middle value, so that one late packet does not raise an alert.
+          val middle = pings.sorted()[SLOW_SAMPLES / 2]
+          if (!slow && middle > limit && time - slowAlertAt > SLOW_PAUSE) {
+            slow = true
+            slowAlertAt = time
+            alert("الـ Ping عالي", "وصل ${Math.round(middle)} ms، والحد اللي اخترته $limit ms", ID_SLOW)
+          } else if (slow && middle < limit * 0.8) {
+            slow = false
+            NotificationManagerCompat.from(this).cancel(ID_SLOW)
+          }
+        }
       } else {
         if (failures == 0) offlineSince = time
         failures++
+        pings.clear()
         if (failures == 2) {
-          notifySafely(ID_STATUS, statusNotification("النت قاطع"))
+          status("النت قاطع")
           if (config.getBoolean("alerts", true) && cause != Cause.NO_NETWORK) {
             alert("النت قطع", causeText(cause))
             alerted = true
@@ -131,12 +166,23 @@ class MonitorService : Service() {
         }
       }
 
+      val offline = failures >= 2
+      StatusWidget.refresh(
+        this,
+        StatusWidget.Status(ping, offline, cause == Cause.NO_NETWORK, speed.down, speed.up)
+      )
+
       try {
         Thread.sleep(if (failures in 1..10) 1000L else interval.toLong())
       } catch (e: InterruptedException) {
         return
       }
     }
+  }
+
+  private fun status(text: String) {
+    statusText = text
+    notifySafely(ID_STATUS, statusNotification(text))
   }
 
   private fun causeText(cause: Int) = when (cause) {
@@ -158,7 +204,7 @@ class MonitorService : Service() {
     )
     manager.createNotificationChannel(
       NotificationChannelCompat.Builder(CH_ALERTS, NotificationManagerCompat.IMPORTANCE_HIGH)
-        .setName("تنبيه انقطاع النت").build()
+        .setName("تنبيهات النت").build()
     )
   }
 
@@ -184,9 +230,9 @@ class MonitorService : Service() {
       .build()
   }
 
-  private fun alert(title: String, text: String) {
+  private fun alert(title: String, text: String, id: Int = ID_ALERT) {
     notifySafely(
-      ID_ALERT,
+      id,
       NotificationCompat.Builder(this, CH_ALERTS)
         .setSmallIcon(R.drawable.nc_pulse)
         .setContentTitle(title)
@@ -213,9 +259,14 @@ class MonitorService : Service() {
     private const val CH_ALERTS = "alerts"
     private const val ID_STATUS = 4101
     private const val ID_ALERT = 4102
+    private const val ID_SLOW = 4103
     private const val TIMEOUT = 2000
+    private const val SLOW_SAMPLES = 9
+    private const val SLOW_PAUSE = 10 * 60_000L
     // ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
     private const val TYPE_SPECIAL_USE = 1 shl 30
+    // ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION
+    private const val TYPE_LOCATION = 1 shl 3
 
     @Volatile
     var isRunning = false
@@ -224,19 +275,25 @@ class MonitorService : Service() {
     fun prefs(context: Context) =
       context.getSharedPreferences("netcheck", Context.MODE_PRIVATE)
 
-    fun configure(context: Context, host: String, interval: Int, alerts: Boolean) {
+    fun configure(
+      context: Context, host: String, interval: Int, alerts: Boolean, pingLimit: Int, autoStart: Boolean
+    ) {
       prefs(context).edit()
         .putString("host", host)
         .putInt("interval", interval)
         .putBoolean("alerts", alerts)
+        .putInt("pingLimit", pingLimit)
+        .putBoolean("autoStart", autoStart)
         .apply()
     }
 
     fun start(context: Context) {
+      prefs(context).edit().putBoolean("wanted", true).apply()
       ContextCompat.startForegroundService(context, Intent(context, MonitorService::class.java))
     }
 
     fun stop(context: Context) {
+      prefs(context).edit().putBoolean("wanted", false).apply()
       isRunning = false
       context.stopService(Intent(context, MonitorService::class.java))
     }
