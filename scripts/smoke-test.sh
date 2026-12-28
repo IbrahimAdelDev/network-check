@@ -33,9 +33,12 @@ wait_text() {
   return 1
 }
 scroll_to() {
-  for _ in 1 2 3 4 5 6; do
-    screen | grep -q "$1" && return 0
-    adb shell input swipe 540 1500 540 800 400; sleep 1
+  # Found means clear of the tab bar that floats over the bottom of the screen.
+  local y
+  for _ in 1 2 3 4 5 6 7 8; do
+    y=$(screen | grep -oP "(text|content-desc)=\"[^\"]*$1[^\"]*\"[^>]*bounds=\"\[\d+,\K\d+" | tail -1)
+    [ -n "$y" ] && [ "$y" -lt 1800 ] && return 0
+    adb shell input swipe 540 1500 540 1000 400; sleep 1
   done
   return 1
 }
