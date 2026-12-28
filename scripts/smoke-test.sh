@@ -84,7 +84,15 @@ open_app
 wait_text "إيقاف المراقبة" || fail "Return" "$(crashes)"
 say "Return" "The app came back with monitoring still on"
 
+# Wi-Fi, then mobile data: each must get its own record.
+adb shell svc wifi disable; sleep 25
+adb shell svc wifi enable; sleep 25
 tap_text "السجل"; sleep 3
+scroll_to "شغالة دلوقتي" || fail "Networks" "$(texts)"
+NETS=$(texts)
+echo "$NETS" | grep -q "AndroidWifi" && echo "$NETS" | grep -q "T-Mobile" || fail "Networks" "$NETS"
+say "Networks" "Wi-Fi and mobile data are kept apart"
+tap_text "المراقبة"; sleep 2; tap_text "السجل"; sleep 3
 scroll_to "تقرير PDF للشركة" || fail "PDF button" "$(texts)"
 tap_text "تقرير PDF للشركة"; sleep 12
 PDF=$(adb shell "ls -l /data/data/$APP/cache/network-report-*.pdf" | awk '{print $5}')

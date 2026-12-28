@@ -282,6 +282,12 @@ export function summary(data: Data, from: number, now: number, net?: string): Su
 
 export const isLan = (link: number) => link === Link.wifi || link === Link.ethernet;
 
+/** Drops the record of one network. Its time and outages stay in the total. */
+export function forgetNet(data: Data, net: string): Data {
+  const { [net]: _, ...nets } = data.nets;
+  return { ...data, nets, outages: data.outages.map((o) => (o.net === net ? { ...o, net: undefined } : o)) };
+}
+
 /** Networks watched since `from`, the most used first. */
 export function networks(data: Data, from: number, now: number): { net: string; s: Summary }[] {
   return Object.keys(data.nets)

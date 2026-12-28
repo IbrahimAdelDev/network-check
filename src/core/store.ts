@@ -2,7 +2,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useSyncExternalStore } from 'react';
 import { AppState, PermissionsAndroid, Platform } from 'react-native';
 import { demoData } from './demo';
-import { closeOpen, emptyData, ingest, isLan, parseLog } from './engine';
+import { closeOpen, emptyData, forgetNet, ingest, isLan, parseLog } from './engine';
 import native, { isDemo, type NetInfo } from './native';
 import { Cause, Link, type Data, type Sample, type Settings } from './types';
 
@@ -134,6 +134,11 @@ export function update(patch: Partial<Settings>) {
   set({ settings: { ...state.settings, ...patch } });
   configure();
   if (!isDemo) AsyncStorage.setItem(KEY_SETTINGS, JSON.stringify(state.settings)).catch(() => {});
+}
+
+export function clearNet(net: string) {
+  set({ data: forgetNet(state.data, net) });
+  save(true);
 }
 
 export function clearHistory() {

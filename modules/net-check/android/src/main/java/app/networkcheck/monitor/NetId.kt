@@ -4,6 +4,8 @@ import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
 import android.net.wifi.WifiManager
+import android.os.Build
+import android.telephony.SubscriptionManager
 import android.telephony.TelephonyManager
 import java.net.InetAddress
 
@@ -27,12 +29,35 @@ object NetId {
       else -> ""
     }
 
+  /** The company behind the SIM that carries the data, which may not be the SIM used for calls. */
   private fun operator(context: Context): String =
     try {
-      (context.getSystemService(Context.TELEPHONY_SERVICE) as TelephonyManager).networkOperatorName ?: ""
+      val phone = dataSim(context.getSystemService(Context.TELEPHONY_SERVICE) as TelephonyManager)
+      val code = phone.simOperator ?: ""
+      val known = context.getSharedPreferences("netcheck-sims", Context.MODE_PRIVATE)
+      // The first name seen stays, because without coverage the phone reports none, and one line
+      // would then be recorded as two networks.
+      known.getString(code, null) ?: run {
+        val name = clean(phone.networkOperatorName ?: "")
+        val home = code.isNotEmpty() && phone.networkOperator == code
+        if (name.isNotEmpty() && home) {
+          known.edit().putString(code, name).apply()
+          name
+        } else {
+          clean(phone.simOperatorName ?: "").ifEmpty { name }
+        }
+      }
     } catch (e: Exception) {
       ""
     }
+
+  private fun dataSim(phone: TelephonyManager): TelephonyManager {
+    val none = SubscriptionManager.INVALID_SUBSCRIPTION_ID
+    // The active one differs from the chosen one while the phone switches data by itself.
+    val active = if (Build.VERSION.SDK_INT >= 30) SubscriptionManager.getActiveDataSubscriptionId() else none
+    val id = if (active != none) active else SubscriptionManager.getDefaultDataSubscriptionId()
+    return if (id != none) phone.createForSubscriptionId(id) else phone
+  }
 
   private fun wifi(context: Context, router: String): String {
     val known = context.getSharedPreferences("netcheck-wifi", Context.MODE_PRIVATE)

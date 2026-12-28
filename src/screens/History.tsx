@@ -3,7 +3,7 @@ import { Alert, Platform, Pressable, ScrollView, Share, View } from 'react-nativ
 import { buckets, DAY, NEED_DAYS, networks, outageLength, pattern, summary } from '../core/engine';
 import { causeName, clock, dayName, duration, ms, netName, pct, report, shortDate, times, unit, worstText } from '../core/format';
 import { sharePdf } from '../core/pdf';
-import { useStore } from '../core/store';
+import { allowWifiName, canReadWifi, clearNet, useStore } from '../core/store';
 import { Cause, type Outage } from '../core/types';
 import { useTheme } from '../theme';
 import { Button, Glass, Icon, Row, Section, Segmented, Stat, T, tap, Title, type IconName } from '../ui/base';
@@ -18,7 +18,8 @@ const NET_ICON: Record<string, IconName> = { w: 'wifi', g: 'wifi', c: 'cellular'
 
 export function History() {
   const c = useTheme();
-  const { data, now } = useStore();
+  const { data, now, net: current } = useStore();
+  const [wifi, setWifi] = useState(canReadWifi);
   const [range, setRange] = useState<Range>(7);
   const [picked, setPicked] = useState<string | undefined>();
   const [making, setMaking] = useState(false);
@@ -59,6 +60,15 @@ export function History() {
   };
   const text = () => {
     if (Platform.OS !== 'web') Share.share({ message: report(s, RANGE[range], now, net) }).catch(() => {});
+  };
+
+  const forget = () => {
+    if (!net) return;
+    if (Platform.OS === 'web') return clearNet(net);
+    Alert.alert(`تمسح سجل ${netName(net)}؟`, 'سجل الشبكة دي هيبدأ من الأول ومش هيرجع.', [
+      { text: 'إلغاء', style: 'cancel' },
+      { text: 'امسح', style: 'destructive', onPress: () => clearNet(net) },
+    ]);
   };
 
   const worst = worstText(day);
@@ -109,6 +119,33 @@ export function History() {
         </View>
       </Glass>
 
+      {!net && (
+        <Section title="الشبكات" note={nets.length ? 'كل شبكة ليها سجل لوحدها. دوس عليها تشوفه.' : 'ابدأ المراقبة، وكل شبكة تستخدمها هتظهر هنا بسجلها.'}>
+          {nets.map((n, i) => (
+            <Row
+              key={n.net}
+              first={i === 0}
+              icon={NET_ICON[n.net[0]] ?? 'globe'}
+              iconColor={n.net === current.net ? c.fill.good : undefined}
+              title={n.net === current.net ? `${netName(n.net)} (شغالة دلوقتي)` : netName(n.net)}
+              detail={`${n.s.cuts ? `قطعت ${times(n.s.cuts)}` : 'من غير انقطاع'}، اتراقبت ${duration(n.s.watched)}`}
+              onPress={() => setPicked(n.net)}
+              end={<T w="semibold" num>{unit(ms(n.s.ping), 'ms')}</T>}
+            />
+          ))}
+          {!wifi && (
+            <Row
+              first={!nets.length}
+              icon="pricetag"
+              title="اظهر اسم الواي فاي"
+              detail="عشان نفرق بين واي فاي البيت والشغل. أندرويد بيطلب إذن الموقع، والاسم بيفضل على موبايلك."
+              onPress={async () => setWifi(await allowWifiName())}
+            />
+          )}
+          {!nets.length && wifi && <Row first icon="layers" title="لسه مفيش شبكات متسجلة" />}
+        </Section>
+      )}
+
       <Section title="أسوأ وقت في اليوم" note={day.days >= NEED_DAYS ? `من قياسات ${netName(main)} في آخر أسبوعين. الأحمر أضعف من المعتاد.` : undefined}>
         <View style={{ padding: 18, gap: 14 }}>
           <View>
@@ -118,22 +155,6 @@ export function History() {
           {day.days > 0 && <DayHours hours={day.hours} />}
         </View>
       </Section>
-
-      {!net && nets.length > 1 && (
-        <Section title="مقارنة الشبكات" note="دوس على شبكة تشوف سجلها لوحدها">
-          {nets.map((n, i) => (
-            <Row
-              key={n.net}
-              first={i === 0}
-              icon={NET_ICON[n.net[0]] ?? 'globe'}
-              title={netName(n.net)}
-              detail={`${n.s.cuts ? `قطعت ${times(n.s.cuts)}` : 'من غير انقطاع'}، ثبات ${pct(n.s.uptime)}`}
-              onPress={() => setPicked(n.net)}
-              end={<T w="semibold" num>{unit(ms(n.s.ping), 'ms')}</T>}
-            />
-          ))}
-        </Section>
-      )}
 
       {s.ping !== null && (
         <Section title="متوسط Ping" note="النقطة الحمرا معناها إن النت قطع في الوقت ده">
@@ -166,6 +187,11 @@ export function History() {
           })}
         </Section>
       ))}
+      {net && (
+        <Section note="القياسات بتفضل محسوبة في «كل الشبكات»">
+          <Row first danger icon="trash" title={`امسح سجل ${netName(net)}`} onPress={forget} />
+        </Section>
+      )}
       {s.outages.length > SHOW && <T size={13} sub style={{ textAlign: 'center' }}>{`أحدث ${SHOW} من ${s.outages.length}`}</T>}
       {!s.outages.length && s.watched > 0 && (
         <View style={{ alignItems: 'center', gap: 6, padding: 20 }}>
